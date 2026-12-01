@@ -224,6 +224,10 @@ That is the `.mcp.json` shape for Claude Code (`type: "http"` is required; an en
 
 Tools are self-describing - the client reads names, descriptions and input schemas on connect, so this skill does not repeat them. What follows is only what introspection cannot tell you.
 
+**Operator instructions win.** An instance can carry its own rules for agents: server instructions sent on `initialize` (also the `instructions` field of `GET /api/v1.1/tools`) and per-tool notes appended to a tool's description after `Operator instructions:`. Read them on connect; where they conflict with this skill, follow them.
+
+**One channel may be switched off.** The operator can disable MCP or the REST API for the whole instance. A disabled REST route answers `403` with `error.code: "rest_disabled"` and the MCP URL; a disabled MCP endpoint answers `403` with a JSON-RPC error naming `/api/v1.1/tools`. Switch to the channel the message names instead of retrying. `POST /api/v1.1/media/upload` stays open either way.
+
 ### A failed call still returns HTTP 200
 
 This is the single thing most likely to make a client read a failure as a success.
@@ -262,11 +266,13 @@ list_products → list_templates → get_template
   → media first:  remote URL → upload_media (MCP)
                   local file → POST /api/v1.1/media/upload (REST, multipart)
                   then swap the returned CDN url into the content you are about to write
-  → create_page × N (name, slug, type, editorType) → update_page (draftData or htmlContent)
-  → get_page (verify) → update_page({ publish: true })
-  → create_funnel → add_funnel_page × N (pageId + unique stepSlug) → get_funnel
+  → create_funnel
+  → create_page × N (name, slug, type, editorType, funnelId, stepSlug) → update_page (draftData or htmlContent)
+  → get_page (verify) → update_page({ publish: true }) → get_funnel
   → GET /storefront/{page.slug} → expect 200
 ```
+
+Create each page with `funnelId` and `stepSlug` so it joins the funnel in the same call: a page no funnel references is not counted in funnel analytics, and pages cannot be deleted over the API. Without `domainIds` such a page goes on the funnel's checkout domains. Use `add_funnel_page` only for a page that already exists.
 
 **A `/n/` URL never renders the step it names.** `/n/{funnelId}/{stepSlug}` is a forward redirect: it finds that step, `302`s to the **next** step's bare page slug with `?funnelId=` appended, and answers `404 No next step in funnel` on the last step. Point it at your landing step and you get the checkout, or a 404 if nothing follows - either way, not the landing page.
 
